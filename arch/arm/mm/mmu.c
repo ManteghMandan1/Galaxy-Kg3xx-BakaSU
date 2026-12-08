@@ -1043,14 +1043,14 @@ void mark_data_noexec(void)
 #endif
 
 static void * __initdata vmalloc_min =
-	(void *)(VMALLOC_END - (240 << 20) - VMALLOC_OFFSET);
+	(void *)(VMALLOC_END - (368 << 20) - VMALLOC_OFFSET);
 
 /*
  * vmalloc=size forces the vmalloc area to be exactly 'size'
  * bytes. This can be used to increase (or decrease) the vmalloc
  * area - the default is 240m.
  */
-static int __init early_vmalloc(char *arg)
+/* static int __init early_vmalloc(char *arg)
 {
 	unsigned long vmalloc_reserve = memparse(arg, NULL);
 
@@ -1071,7 +1071,7 @@ static int __init early_vmalloc(char *arg)
 	vmalloc_min = (void *)(VMALLOC_END - vmalloc_reserve);
 	return 0;
 }
-early_param("vmalloc", early_vmalloc);
+early_param("vmalloc", early_vmalloc); */
 
 phys_addr_t arm_lowmem_limit __initdata = 0;
 #ifndef CONFIG_STRICT_MEMORY_RWX

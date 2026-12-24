@@ -1,0 +1,23 @@
+name: Upload release asset
+
+on:
+  push:
+    paths:
+      - '.github/workflows/upload-release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and upload zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          curl -fL --retry 3 -o /tmp/asset.zip "https://tmpfiles.org/dl/wHAqP7eWFScW/bakasu-k3gxx-anykernel3.zip"
+          sha256sum /tmp/asset.zip
+          test "$(sha256sum /tmp/asset.zip | cut -d' ' -f1)" = "42a0465c7a660b1b5b5e58103f34e49afc6c9b501df345d768b028c8fa933e97"
+          curl -fL -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "Content-Type: application/zip" --data-binary @/tmp/asset.zip "https://uploads.github.com/repos/ManteghMandan1/Galaxy-Kg3xx-BakaSU/releases/495846605/assets?name=BakaSU-k3gxx-AnyKernel3.zip"

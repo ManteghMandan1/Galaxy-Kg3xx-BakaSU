@@ -21,9 +21,7 @@ jobs:
         run: |
           set -e
           rm -rf /tmp/bakasu
-          git init /tmp/bakasu
-          git -C /tmp/bakasu fetch --depth 1 https://github.com/Baka-SU/BakaSU.git 32cfed953ae8f23ad826f365c36edb3fd56417f0
-          git -C /tmp/bakasu checkout FETCH_HEAD
+          git clone --depth 1 https://github.com/Baka-SU/BakaSU.git /tmp/bakasu
           mkdir -p KernelSU
           cp -a /tmp/bakasu/kernel KernelSU/kernel
           rm -rf KernelSU/kernel/.git

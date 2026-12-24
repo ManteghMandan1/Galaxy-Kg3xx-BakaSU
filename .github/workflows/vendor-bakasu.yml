@@ -1,0 +1,68 @@
+name: Vendor BakaSU
+
+on:
+  push:
+    paths:
+      - '.github/workflows/vendor-bakasu.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: lineage-17.1-new
+          fetch-depth: 0
+      - name: Vendor BakaSU kernel
+        run: |
+          set -e
+          rm -rf /tmp/bakasu
+          git init /tmp/bakasu
+          git -C /tmp/bakasu fetch --depth 1 https://github.com/Baka-SU/BakaSU.git 32cfed953ae8f23ad826f365c36edb3fd56417f0
+          git -C /tmp/bakasu checkout FETCH_HEAD
+          mkdir -p KernelSU
+          cp -a /tmp/bakasu/kernel KernelSU/kernel
+          rm -rf KernelSU/kernel/.git
+          cp -a /tmp/bakasu/uapi KernelSU/uapi
+          ln -s ../KernelSU/kernel drivers/kernelsu
+          python3 - <<'PY'
+          def edit(path, pairs):
+              s=open(path).read()
+              for old,new in pairs:
+                  assert s.count(old)==1, (path, old[:50], s.count(old))
+                  s=s.replace(old,new)
+              open(path,'w').write(s)
+
+          edit('drivers/Makefile', [("obj-$(CONFIG_SENSORS_CORE)\t+= sensors/\n", "obj-$(CONFIG_SENSORS_CORE)\t+= sensors/\nobj-$(CONFIG_KSU)\t\t+= kernelsu/\n")])
+          edit('drivers/Kconfig', [("source \"drivers/ice40lm/Kconfig\"\n\nendmenu", "source \"drivers/ice40lm/Kconfig\"\n\nsource \"drivers/kernelsu/Kconfig\"\n\nendmenu")])
+          edit('arch/arm/configs/lineage_k3gxx_defconfig', [("# CONFIG_CC_STACKPROTECTOR is not set\n", "# CONFIG_CC_STACKPROTECTOR is not set\nCONFIG_KSU=y\nCONFIG_KSU_MANUAL_HOOK=y\n")])
+          edit('fs/exec.c', [
+          ("static int do_execve_common(const char *filename,\n", "#ifdef CONFIG_KSU_MANUAL_HOOK\n__attribute__((hot))\nextern int ksu_handle_execve_common(int *fd, const char **filename_ptr,\n\t\t\t\tvoid *argv, void *envp, int *flags);\n__attribute__((hot))\nextern int ksu_handle_post_execve_common(int *fd, const char **filename,\n\t\t\t\tvoid *argv, void *envp, int *flags, int *retval);\n#endif\n\nstatic int do_execve_common(const char *filename,\n"),
+          ("\tbool clear_in_exec;\n\tint retval;\n\tconst struct cred *cred = current_cred();\n", "\tbool clear_in_exec;\n\tint retval;\n\tconst struct cred *cred = current_cred();\n\tbool is_su;\n#ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_execve_common((int *)AT_FDCWD, &filename, &argv, &envp, 0);\n#endif\n"),
+          ("out_files:\n\tif (displaced)\n\t\treset_files_struct(displaced);\nout_ret:\n\treturn retval;\n}", "out_files:\n\tif (displaced)\n\t\treset_files_struct(displaced);\nout_ret:\n#ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_post_execve_common((int *)AT_FDCWD, &filename, &argv, &envp, 0, &retval);\n#endif\n\treturn retval;\n}"),
+          ])
+          edit('fs/open.c', [("SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n{\n\tconst struct cred *old_cred;\n\tstruct cred *override_cred;\n\tstruct path path;\n\tstruct inode *inode;\n\tstruct vfsmount *mnt;\n\tint res;\n\tunsigned int lookup_flags = LOOKUP_FOLLOW;\n", "#ifdef CONFIG_KSU_MANUAL_HOOK\n__attribute__((hot))\nextern int ksu_handle_faccessat(int *dfd, const char __user **filename_user,\n\t\t\t\tint *mode, int *flags);\n#endif\nSYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n{\n\tconst struct cred *old_cred;\n\tstruct cred *override_cred;\n\tstruct path path;\n\tstruct inode *inode;\n\tstruct vfsmount *mnt;\n\tint res;\n\tunsigned int lookup_flags = LOOKUP_FOLLOW;\n#ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n#endif\n")])
+          edit('fs/stat.c', [
+          ("#if !defined(__ARCH_WANT_STAT64) || defined(__ARCH_WANT_SYS_NEWFSTATAT)\nSYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,\n\t\tstruct stat __user *, statbuf, int, flag)\n{\n\tstruct kstat stat;\n\tint error;\n\n\terror = vfs_fstatat(dfd, filename, &stat, flag);\n", "#ifdef CONFIG_KSU_MANUAL_HOOK\n__attribute__((hot))\nextern int ksu_handle_stat(int *dfd, const char __user **filename_user,\n\t\t\t\tint *flags);\nextern void ksu_handle_newfstat_ret(unsigned int *fd, struct stat __user **statbuf_ptr);\n#if defined(__ARCH_WANT_STAT64) || defined(__ARCH_WANT_COMPAT_STAT64)\nextern void ksu_handle_fstat64_ret(unsigned long *fd, struct stat64 __user **statbuf_ptr);\n#endif\n#endif\n\n#if !defined(__ARCH_WANT_STAT64) || defined(__ARCH_WANT_SYS_NEWFSTATAT)\nSYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,\n\t\tstruct stat __user *, statbuf, int, flag)\n{\n\tstruct kstat stat;\n\tint error;\n\n#ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_stat(&dfd, &filename, &flag);\n#endif\n\terror = vfs_fstatat(dfd, filename, &stat, flag);\n"),
+          ("SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)\n{\n\tstruct kstat stat;\n\tint error = vfs_fstat(fd, &stat);\n\n\tif (!error)\n\t\terror = cp_new_stat(&stat, statbuf);\n\n\treturn error;\n}", "SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)\n{\n\tstruct kstat stat;\n\tint error = vfs_fstat(fd, &stat);\n\n\tif (!error)\n\t\terror = cp_new_stat(&stat, statbuf);\n#ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_newfstat_ret(&fd, &statbuf);\n#endif\n\n\treturn error;\n}"),
+          ("SYSCALL_DEFINE2(fstat64, unsigned long, fd, struct stat64 __user *, statbuf)\n{\n\tstruct kstat stat;\n\tint error = vfs_fstat(fd, &stat);\n\n\tif (!error)\n\t\terror = cp_new_stat64(&stat, statbuf);\n\n\treturn error;\n}", "SYSCALL_DEFINE2(fstat64, unsigned long, fd, struct stat64 __user *, statbuf)\n{\n\tstruct kstat stat;\n\tint error = vfs_fstat(fd, &stat);\n\n\tif (!error)\n\t\terror = cp_new_stat64(&stat, statbuf);\n#ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_fstat64_ret(&fd, &statbuf);\n#endif\n\n\treturn error;\n}"),
+          ("SYSCALL_DEFINE4(fstatat64, int, dfd, const char __user *, filename,\n\t\tstruct stat64 __user *, statbuf, int, flag)\n{\n\tstruct kstat stat;\n\tint error;\n\n\terror = vfs_fstatat(dfd, filename, &stat, flag);\n", "SYSCALL_DEFINE4(fstatat64, int, dfd, const char __user *, filename,\n\t\tstruct stat64 __user *, statbuf, int, flag)\n{\n\tstruct kstat stat;\n\tint error;\n\n#ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_stat(&dfd, &filename, &flag);\n#endif\n\terror = vfs_fstatat(dfd, filename, &stat, flag);\n"),
+          ])
+          edit('kernel/sys.c', [("SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,\n\t\tvoid __user *, arg)\n{\n\tstruct pid_namespace *pid_ns = task_active_pid_ns(current);\n\tchar buffer[256];\n\tint ret = 0;\n", "#ifdef CONFIG_KSU_MANUAL_HOOK\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\nSYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,\n\t\tvoid __user *, arg)\n{\n\tstruct pid_namespace *pid_ns = task_active_pid_ns(current);\n\tchar buffer[256];\n\tint ret = 0;\n#ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_sys_reboot(magic1, magic2, cmd, &arg);\n#endif\n")])
+          edit('KernelSU/kernel/Kbuild', [
+          ("ifeq ($(LOCAL_GIT_EXISTS),0)\n$(info -- Can't find $(REPO_NAME) git submodule!)\n$(info -- If you are using bazel to build this kernel,)\n$(info -- Please go to Kbuild and change KSU_SRC to the absolute path of the KSU kernel folder.)\n$(error You should use $(REPO_NAME) as a git submodule instead of copying code directly)\nendif\n\nifdef KBUILD_EXTMOD\ninclude $(KSU_SRC)/tools/ddk_compatible.mk\nendif\n\n$(shell cd $(KSU_SRC); [ -f ../.git/shallow ] && $(GIT_BIN) fetch --unshallow)\nKSU_LOCAL_VERSION := $(shell cd $(KSU_SRC); $(GIT_BIN) rev-list --count HEAD)\nKSU_VERSION := $(shell expr 30000 + $(KSU_LOCAL_VERSION) + 700)\n\nKSU_TAG_NAME    := $(shell cd $(KSU_SRC); $(GIT_BIN) describe --abbrev=0 --tags 2>/dev/null || echo \"v1.0.0\")\nKSU_COMMIT_SHA  := $(shell cd $(KSU_SRC); $(GIT_BIN) rev-parse --short=8 HEAD 2>/dev/null || echo \"unknown\")\nifneq ($(shell cd $(KSU_SRC); $(GIT_BIN) diff-index --quiet HEAD; echo $$?),0)\nKSU_COMMIT_SHA  := $(KSU_COMMIT_SHA)-dirty\nendif\nKSU_BRANCH_NAME := $(shell cd $(KSU_SRC); $(GIT_BIN) branch --show-current 2>/dev/null || echo \"unknown\")\n", "ifdef KBUILD_EXTMOD\ninclude $(KSU_SRC)/tools/ddk_compatible.mk\nendif\n\nifeq ($(LOCAL_GIT_EXISTS),0)\nKSU_VERSION := 31700\nKSU_TAG_NAME := v1.0.0\nKSU_COMMIT_SHA := vendored\nKSU_BRANCH_NAME := lineage-17.1-new\nelse\n$(shell cd $(KSU_SRC); [ -f ../.git/shallow ] && $(GIT_BIN) fetch --unshallow)\nKSU_LOCAL_VERSION := $(shell cd $(KSU_SRC); $(GIT_BIN) rev-list --count HEAD)\nKSU_VERSION := $(shell expr 30000 + $(KSU_LOCAL_VERSION) + 700)\n\nKSU_TAG_NAME    := $(shell cd $(KSU_SRC); $(GIT_BIN) describe --abbrev=0 --tags 2>/dev/null || echo \"v1.0.0\")\nKSU_COMMIT_SHA  := $(shell cd $(KSU_SRC); $(GIT_BIN) rev-parse --short=8 HEAD 2>/dev/null || echo \"unknown\")\nifneq ($(shell cd $(KSU_SRC); $(GIT_BIN) diff-index --quiet HEAD; echo $$?),0)\nKSU_COMMIT_SHA  := $(KSU_COMMIT_SHA)-dirty\nendif\nKSU_BRANCH_NAME := $(shell cd $(KSU_SRC); $(GIT_BIN) branch --show-current 2>/dev/null || echo \"unknown\")\nendif\n"),
+          ])
+          edit('KernelSU/kernel/compat/kernel_compat.h', [
+          ("#include <linux/key.h>\n", "#include <linux/key.h>\n#include <linux/vmalloc.h>\n"),
+          ("#ifndef READ_ONCE\n#define READ_ONCE(x) (*(const volatile typeof(x) *)&(x))\n#endif\n", "#ifndef READ_ONCE\n#define READ_ONCE(x) (*(const volatile typeof(x) *)&(x))\n#endif\n\n#ifndef WRITE_ONCE\n#define WRITE_ONCE(x, val) ({ ACCESS_ONCE(x) = (val); })\n#endif\n\n#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 3, 0)\nstatic inline void *ksu_kmemdup_nul(const char *s, size_t len, gfp_t gfp)\n{\n    char *buf = kmalloc(len + 1, gfp);\n    if (buf) {\n        memcpy(buf, s, len);\n        buf[len] = '\\0';\n    }\n    return buf;\n}\n#define kmemdup_nul ksu_kmemdup_nul\n#endif\n\n#if LINUX_VERSION_CODE < KERNEL_VERSION(3, 12, 0)\nstatic inline void ksu_kvfree(const void *addr)\n{\n    if (is_vmalloc_addr(addr))\n        vfree((void *)addr);\n    else\n        kfree(addr);\n}\n#define kvfree ksu_kvfree\n#endif\n"),
+          ])
+          PY
+          git config user.name "ManteghMandan1"
+          git config user.email "ManteghMandan1@users.noreply.github.com"
+          git add KernelSU drivers/kernelsu arch/arm/configs/lineage_k3gxx_defconfig drivers/Kconfig drivers/Makefile fs/exec.c fs/open.c fs/stat.c kernel/sys.c
+          git diff --cached --quiet && echo "nothing to commit" || git commit -m "k3gxx: add BakaSU (KernelSU) manual-hook root support"
+          git push origin HEAD:lineage-17.1-new

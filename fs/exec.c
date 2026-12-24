@@ -1646,7 +1646,6 @@ static int do_execve_common(const char *filename,
 #ifdef CONFIG_KSU_MANUAL_HOOK
 	ksu_handle_execve_common((int *)AT_FDCWD, &filename, &argv, &envp, 0);
 #endif
-	bool is_su;
 
 	/*
 	 * We move the actual failure in case of RLIMIT_NPROC excess from

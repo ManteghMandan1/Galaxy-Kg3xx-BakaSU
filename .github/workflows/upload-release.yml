@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/upload-release.yml'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -20,4 +21,8 @@ jobs:
           curl -fL --retry 3 -o /tmp/asset.zip "https://tmpfiles.org/dl/wHAqP7eWFScW/bakasu-k3gxx-anykernel3.zip"
           sha256sum /tmp/asset.zip
           test "$(sha256sum /tmp/asset.zip | cut -d' ' -f1)" = "42a0465c7a660b1b5b5e58103f34e49afc6c9b501df345d768b028c8fa933e97"
+          # remove existing asset if any
+          for a in $(curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/ManteghMandan1/Galaxy-Kg3xx-BakaSU/releases/495846605/assets" | python3 -c "import sys,json; [print(x['id']) for x in json.load(sys.stdin)]"); do
+            curl -s -X DELETE -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/ManteghMandan1/Galaxy-Kg3xx-BakaSU/releases/assets/$a" || true
+          done
           curl -fL -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "Content-Type: application/zip" --data-binary @/tmp/asset.zip "https://uploads.github.com/repos/ManteghMandan1/Galaxy-Kg3xx-BakaSU/releases/495846605/assets?name=BakaSU-k3gxx-AnyKernel3.zip"

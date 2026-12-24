@@ -26,6 +26,7 @@ jobs:
           : > .scmversion
           git config user.name "MANTEGH MAND"
           git config user.email "farhanhasanimoghadam@gmail.com"
-          git add arch/arm/configs/lineage_k3gxx_defconfig .scmversion
+          git add arch/arm/configs/lineage_k3gxx_defconfig
+          git add -f .scmversion
           git commit -m "k3gxx: set kernel localversion to -Mantegh-Mandan [skip ci]"
           git push origin HEAD:lineage-17.1-new

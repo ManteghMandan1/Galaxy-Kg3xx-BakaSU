@@ -1,0 +1,31 @@
+name: Temp source sync
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: lineage-17.1-new
+          fetch-depth: 1
+
+      - name: Set localversion
+        run: |
+          set -euo pipefail
+          sed -i 's/^CONFIG_LOCALVERSION=""/CONFIG_LOCALVERSION="-Mantegh-Mandan"/; s/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' arch/arm/configs/lineage_k3gxx_defconfig
+          : > .scmversion
+          git config user.name "MANTEGH MAND"
+          git config user.email "farhanhasanimoghadam@gmail.com"
+          git add arch/arm/configs/lineage_k3gxx_defconfig .scmversion
+          git commit -m "k3gxx: set kernel localversion to -Mantegh-Mandan [skip ci]"
+          git push origin HEAD:lineage-17.1-new
